@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Data & ML artifacts (stored in MinIO/S3, not git)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+mlruns/
+mlartifacts/
+*.parquet
+*.csv
+*.zip
+*.pkl
+*.joblib
+
+# Monitoring local workspaces
+evidently_workspace/
+*.html
+
+# Secrets & local env
+.env
+.env.local
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+*.ipynb_checkpoints/

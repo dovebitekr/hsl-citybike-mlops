@@ -1,4 +1,4 @@
-# HSL City Bike Trip Duration MLOps
+# HSL City Bike Trip Duration MLOps (Incomplete - in progress!)
 
 End-to-end Kubernetes MLOps pipeline predicting Helsinki & Espoo (HSL) City Bike trip durations (`Duration (sec.)`) from open historical trip data (2024–2025) and station coordinates.
 

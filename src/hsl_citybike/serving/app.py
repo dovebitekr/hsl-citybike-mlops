@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 import logging
+import os
 from typing import Dict, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException
@@ -12,14 +13,19 @@ import pandas as pd
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
-from hsl_citybike.config import REGISTERED_MODEL_NAME
+from hsl_citybike.config import (
+    MINIO_ACCESS_KEY,
+    MINIO_ENDPOINT,
+    MINIO_SECRET_KEY,
+    MLFLOW_TRACKING_URI,
+    REGISTERED_MODEL_NAME,
+)
 from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import (
     FEATURE_COLUMNS,
     haversine_meters,
     load_stations_from_minio,
 )
-from hsl_citybike.training.train import configure_mlflow
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -46,6 +52,13 @@ class ModelState:
 
 
 state = ModelState()
+
+
+def configure_mlflow() -> None:
+    os.environ.setdefault("MLFLOW_S3_ENDPOINT_URL", f"http://{MINIO_ENDPOINT}")
+    os.environ.setdefault("AWS_ACCESS_KEY_ID", MINIO_ACCESS_KEY)
+    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", MINIO_SECRET_KEY)
+    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
 
 def load_production_model() -> Tuple[object, str]:

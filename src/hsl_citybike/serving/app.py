@@ -1,0 +1,161 @@
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+import logging
+from typing import Dict, Optional, Tuple
+
+from fastapi import FastAPI, HTTPException
+import mlflow
+from mlflow.tracking import MlflowClient
+import numpy as np
+import pandas as pd
+from prometheus_fastapi_instrumentator import Instrumentator
+from pydantic import BaseModel, Field
+
+from hsl_citybike.config import REGISTERED_MODEL_NAME
+from hsl_citybike.data.ingest import get_minio_client
+from hsl_citybike.data.preprocess import (
+    FEATURE_COLUMNS,
+    haversine_meters,
+    load_stations_from_minio,
+)
+from hsl_citybike.training.train import configure_mlflow
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logger = logging.getLogger(__name__)
+
+
+class TripRequest(BaseModel):
+    dep_station_id: str = Field(..., example="042")
+    ret_station_id: str = Field(..., example="149")
+    departure_time: str = Field(..., example="2025-05-15T08:30:00")
+
+
+class TripResponse(BaseModel):
+    predicted_duration_sec: float
+    predicted_duration_min: float
+    haversine_distance_m: float
+    model_version: str
+
+
+@dataclass
+class ModelState:
+    model: Optional[object] = None
+    model_version: str = "unloaded"
+    stations: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+
+
+state = ModelState()
+
+
+def load_production_model() -> Tuple[object, str]:
+    client = MlflowClient()
+    versions = client.search_model_versions(
+        filter_string=f"name='{REGISTERED_MODEL_NAME}' and tag.stage='Production'"
+    )
+    if not versions:
+        raise RuntimeError(f"No Production model found for {REGISTERED_MODEL_NAME}")
+
+    mv = versions[0]
+    model_uri = f"models:/{REGISTERED_MODEL_NAME}/{mv.version}"
+    logger.info("Loading model from %s", model_uri)
+    model = mlflow.lightgbm.load_model(model_uri)
+    return model, str(mv.version)
+
+
+def load_station_lookup() -> Dict[str, Tuple[float, float]]:
+    minio_client = get_minio_client()
+    stations_df = load_stations_from_minio(minio_client)
+    return {
+        row["station_id"]: (float(row["lat"]), float(row["lon"]))
+        for _, row in stations_df.iterrows()
+    }
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    configure_mlflow()
+    state.stations = load_station_lookup()
+    state.model, state.model_version = load_production_model()
+    logger.info(
+        "Service ready with model version %s and %d stations",
+        state.model_version,
+        len(state.stations),
+    )
+    yield
+    logger.info("Shutting down prediction service")
+
+
+app = FastAPI(title="HSL City Bike Trip Duration API", lifespan=lifespan)
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
+
+
+def build_single_feature_row(req: TripRequest) -> Tuple[pd.DataFrame, float]:
+    dep_id = req.dep_station_id.strip().zfill(3)
+    ret_id = req.ret_station_id.strip().zfill(3)
+
+    if dep_id not in state.stations:
+        raise HTTPException(status_code=400, detail=f"Unknown departure station: {dep_id}")
+    if ret_id not in state.stations:
+        raise HTTPException(status_code=400, detail=f"Unknown return station: {ret_id}")
+
+    try:
+        dt = datetime.fromisoformat(req.departure_time)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Invalid ISO departure_time: {req.departure_time}"
+        ) from exc
+
+    dep_lat, dep_lon = state.stations[dep_id]
+    ret_lat, ret_lon = state.stations[ret_id]
+    distance_m = float(
+        haversine_meters(
+            np.array([dep_lat]),
+            np.array([dep_lon]),
+            np.array([ret_lat]),
+            np.array([ret_lon]),
+        )[0]
+    )
+
+    row = {
+        "dep_station_id": int(dep_id),
+        "ret_station_id": int(ret_id),
+        "hour": dt.hour,
+        "day_of_week": dt.weekday(),
+        "is_weekend": int(dt.weekday() >= 5),
+        "month": dt.month,
+        "dep_lat": dep_lat,
+        "dep_lon": dep_lon,
+        "ret_lat": ret_lat,
+        "ret_lon": ret_lon,
+        "haversine_distance_m": distance_m,
+        "is_round_trip": int(dep_id == ret_id),
+    }
+    return pd.DataFrame([row])[FEATURE_COLUMNS], distance_m
+
+
+@app.get("/health")
+def health() -> Dict[str, object]:
+    if state.model is None:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    return {
+        "status": "ok",
+        "model_name": REGISTERED_MODEL_NAME,
+        "model_version": state.model_version,
+        "station_count": len(state.stations),
+    }
+
+
+@app.post("/predict", response_model=TripResponse)
+def predict(req: TripRequest) -> TripResponse:
+    if state.model is None:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+
+    features, distance_m = build_single_feature_row(req)
+    pred_sec = float(state.model.predict(features)[0])
+    return TripResponse(
+        predicted_duration_sec=round(pred_sec, 1),
+        predicted_duration_min=round(pred_sec / 60.0, 2),
+        haversine_distance_m=round(distance_m, 1),
+        model_version=state.model_version,
+    )

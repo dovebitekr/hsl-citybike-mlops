@@ -135,7 +135,7 @@ def run_hpo(
             mlflow.log_metrics({f"val_{k}": v for k, v in metrics.items()})
             return metrics["rmse"]
 
-    sampler = optuna.samplers.TPESampler(seed=42)
+    sampler = optuna.samplers.TPESampler(seed=42, multivariate=True)
     study = optuna.create_study(direction="minimize", sampler=sampler)
     study.optimize(objective, n_trials=n_trials)
     logger.info("Best trial RMSE: %.2f with params: %s", study.best_value, study.best_params)
@@ -197,7 +197,7 @@ def main() -> None:
     parser.add_argument("--train-months", type=int, nargs="+", default=[4, 5, 6, 7, 8])
     parser.add_argument("--val-months", type=int, nargs="+", default=[9])
     parser.add_argument("--test-months", type=int, nargs="+", default=[10])
-    parser.add_argument("--n-trials", type=int, default=8)
+    parser.add_argument("--n-trials", type=int, default=25)
     args = parser.parse_args()
 
     configure_mlflow()

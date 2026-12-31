@@ -102,7 +102,7 @@ def run_hpo(
             "metric": "rmse",
             "verbosity": -1,
             "random_state": 42,
-            "n_estimators": 200,
+            "n_estimators": 500,
             "learning_rate": trial.suggest_float("learning_rate", 0.03, 0.2, log=True),
             "num_leaves": trial.suggest_int("num_leaves", 31, 127),
             "max_depth": trial.suggest_int("max_depth", 5, 12),
@@ -120,13 +120,16 @@ def run_hpo(
                 categorical_feature=CATEGORICAL_FEATURES,
                 callbacks=[lgb.early_stopping(30, verbose=False)],
             )
+            best_iter = model.best_iteration_ or params["n_estimators"]
+            trial.set_user_attr("best_iteration", int(best_iter))
             preds = model.predict(val_x)
             metrics = evaluate_predictions(val_y, preds)
             mlflow.log_params(params)
             mlflow.log_metrics({f"val_{k}": v for k, v in metrics.items()})
             return metrics["rmse"]
 
-    study = optuna.create_study(direction="minimize")
+    sampler = optuna.samplers.TPESampler(seed=42)
+    study = optuna.create_study(direction="minimize", sampler=sampler)
     study.optimize(objective, n_trials=n_trials)
     logger.info("Best trial RMSE: %.2f with params: %s", study.best_value, study.best_params)
     return study, study.best_params
@@ -219,12 +222,14 @@ def main() -> None:
         full_train_x = pd.concat([train_x, val_x], ignore_index=True)
         full_train_y = pd.concat([train_y, val_y], ignore_index=True)
 
+        best_n_estimators = int(study.best_trial.user_attrs.get("best_iteration", 300))
+
         final_params = {
             "objective": "regression",
             "metric": "rmse",
             "verbosity": -1,
             "random_state": 42,
-            "n_estimators": 300,
+            "n_estimators": best_n_estimators,
             "subsample_freq": 1,
             **best_params,
         }

@@ -11,6 +11,7 @@ import lightgbm as lgb
 import matplotlib
 from minio import Minio
 import mlflow
+from mlflow.models import infer_signature
 from mlflow.tracking import MlflowClient
 import numpy as np
 import optuna
@@ -266,11 +267,15 @@ def main() -> None:
         mlflow.log_params(final_params)
         mlflow.log_metrics({f"test_{k}": v for k, v in test_metrics.items()})
 
+        sample_x = full_train_x.head(5)
+        signature = infer_signature(sample_x, final_model.predict(sample_x))
         model_info = mlflow.lightgbm.log_model(
             final_model,
             artifact_path="model",
             registered_model_name=REGISTERED_MODEL_NAME,
+            signature=signature,
         )
+        logger.info("Logged model URI: %s", model_info.model_uri)
         log_reference_dataset(test_x, test_y, test_preds)
 
         mlflow_client = MlflowClient()

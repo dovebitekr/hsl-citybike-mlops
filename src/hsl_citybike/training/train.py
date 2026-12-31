@@ -35,7 +35,7 @@ from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import FEATURE_COLUMNS
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)

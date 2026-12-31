@@ -224,8 +224,10 @@ def main() -> None:
         run_ridge_baseline(train_x, train_y, val_x, val_y)
 
         study, best_params = run_hpo(train_x, train_y, val_x, val_y, n_trials=args.n_trials)
-        if len(study.trials) >= 2:
-            param_imp = optuna.importance.get_param_importances(study)
+        completed = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+        if len(completed) >= 2:
+            evaluator = optuna.importance.FanovaImportanceEvaluator(seed=42)
+            param_imp = optuna.importance.get_param_importances(study, evaluator=evaluator)
             log_importance_artifact(
                 param_imp, "Optuna Hyperparameter Importance", "param_importance"
             )

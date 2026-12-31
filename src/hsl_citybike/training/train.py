@@ -201,8 +201,11 @@ def main() -> None:
     args = parser.parse_args()
 
     configure_mlflow()
-    if set(args.train_months) & set(args.val_months) or set(args.train_months) & set(args.test_months) or set(args.val_months) & set(args.test_months):
-        raise ValueError("Train validation and test months must be disjoint") # add: data leakage prevention
+    train_set = set(args.train_months)
+    val_set = set(args.val_months)
+    test_set = set(args.test_months)
+    if (train_set & val_set) or (train_set & test_set) or (val_set & test_set):
+        raise ValueError("Train validation and test months must be disjoint")
 
     minio_client = get_minio_client()
 

@@ -15,13 +15,11 @@ from mlflow.tracking import MlflowClient
 import numpy as np
 import optuna
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
 
 from hsl_citybike.config import (
     DATA_BUCKET,
@@ -35,6 +33,9 @@ from hsl_citybike.config import (
 )
 from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import FEATURE_COLUMNS
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -78,8 +79,15 @@ def run_ridge_baseline(
     val_x: pd.DataFrame,
     val_y: pd.Series,
 ) -> Dict[str, float]:
+    num_features = [c for c in FEATURE_COLUMNS if c not in CATEGORICAL_FEATURES]
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("num", StandardScaler(), num_features),
+            ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL_FEATURES),
+        ]
+    )
     with mlflow.start_run(run_name="baseline-ridge", nested=True):
-        pipeline = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+        pipeline = make_pipeline(preprocessor, Ridge(alpha=1.0))
         pipeline.fit(train_x, train_y)
         preds = pipeline.predict(val_x)
         metrics = evaluate_predictions(val_y, preds)
@@ -87,7 +95,6 @@ def run_ridge_baseline(
         mlflow.log_metrics({f"val_{k}": v for k, v in metrics.items()})
         logger.info("Baseline Ridge val metrics: %s", metrics)
         return metrics
-
 
 def run_hpo(
     train_x: pd.DataFrame,
@@ -163,11 +170,10 @@ def promote_to_production(client: MlflowClient, model_name: str, new_version: st
     existing = client.search_model_versions(
         filter_string=f"name='{model_name}' and tag.stage='Production'"
     )
+    client.set_model_version_tag(model_name, new_version, "stage", "Production")
     for mv in existing:
         if mv.version != new_version:
             client.set_model_version_tag(model_name, mv.version, "stage", "Archived")
-
-    client.set_model_version_tag(model_name, new_version, "stage", "Production")
     logger.info("Promoted %s version %s to Production", model_name, new_version)
 
 
@@ -195,6 +201,9 @@ def main() -> None:
     args = parser.parse_args()
 
     configure_mlflow()
+    if set(args.train_months) & set(args.val_months) or set(args.train_months) & set(args.test_months) or set(args.val_months) & set(args.test_months):
+        raise ValueError("Train validation and test months must be disjoint") # add: data leakage prevention
+
     minio_client = get_minio_client()
 
     train_df = load_months_from_minio(minio_client, args.year, args.train_months)
@@ -261,10 +270,10 @@ def main() -> None:
 
         mlflow_client = MlflowClient()
         versions = mlflow_client.search_model_versions(
-            filter_string=f"run_id='{parent_run.info.run_id}'"
+            filter_string=f"name='{REGISTERED_MODEL_NAME}' and run_id='{parent_run.info.run_id}'"
         )
-        promote_to_production(mlflow_client, REGISTERED_MODEL_NAME, versions[0].version)
-        logger.info("Registered model URI: %s", model_info.model_uri)
+        latest_mv = max(versions, key=lambda v: int(v.version))
+        promote_to_production(mlflow_client, REGISTERED_MODEL_NAME, latest_mv.version)
 
 
 if __name__ == "__main__":

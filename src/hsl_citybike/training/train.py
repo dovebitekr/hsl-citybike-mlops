@@ -108,6 +108,7 @@ def run_hpo(
             "max_depth": trial.suggest_int("max_depth", 5, 12),
             "min_child_samples": trial.suggest_int("min_child_samples", 20, 200),
             "subsample": trial.suggest_float("subsample", 0.6, 1.0),
+            "subsample_freq": 1,
         }
 
         with mlflow.start_run(run_name=f"trial-{trial.number}", nested=True):
@@ -224,6 +225,7 @@ def main() -> None:
             "verbosity": -1,
             "random_state": 42,
             "n_estimators": 300,
+            "subsample_freq": 1,
             **best_params,
         }
         final_model = lgb.LGBMRegressor(**final_params)

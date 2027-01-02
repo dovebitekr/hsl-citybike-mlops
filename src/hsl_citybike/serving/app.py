@@ -4,6 +4,7 @@ from datetime import datetime
 import logging
 import os
 from typing import Dict, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
 import mlflow
@@ -29,6 +30,7 @@ from hsl_citybike.data.preprocess import (
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+HELSINKI_TZ = ZoneInfo("Europe/Helsinki")
 
 
 class TripRequest(BaseModel):
@@ -112,12 +114,21 @@ def build_single_feature_row(req: TripRequest) -> Tuple[pd.DataFrame, float]:
     if ret_id not in state.stations:
         raise HTTPException(status_code=400, detail=f"Unknown return station: {ret_id}")
 
+    raw_time = req.departure_time.strip()
+    if "T" not in raw_time and " " not in raw_time:
+        raise HTTPException(
+            status_code=400, detail=f"Timestamp must include time: {req.departure_time}"
+        )
+
     try:
-        dt = datetime.fromisoformat(req.departure_time)
+        dt = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
     except ValueError as exc:
         raise HTTPException(
             status_code=400, detail=f"Invalid ISO departure_time: {req.departure_time}"
         ) from exc
+
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(HELSINKI_TZ)
 
     dep_lat, dep_lon = state.stations[dep_id]
     ret_lat, ret_lon = state.stations[ret_id]

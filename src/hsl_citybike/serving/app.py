@@ -163,10 +163,16 @@ def build_single_feature_row(req: TripRequest) -> Tuple[pd.DataFrame, float]:
     return pd.DataFrame([row])[FEATURE_COLUMNS], distance_m
 
 
+@app.get("/live")
+def live() -> Dict[str, str]:
+    return {"status": "alive"}
+
+
+@app.get("/ready")
 @app.get("/health")
 def health() -> Dict[str, object]:
-    if state.model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
+    if state.model is None or not state.stations:
+        raise HTTPException(status_code=503, detail="Service not ready")
     return {
         "status": "ok",
         "model_name": REGISTERED_MODEL_NAME,
@@ -177,8 +183,8 @@ def health() -> Dict[str, object]:
 
 @app.post("/predict", response_model=TripResponse)
 def predict(req: TripRequest) -> TripResponse:
-    if state.model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
+    if state.model is None or not state.stations:
+        raise HTTPException(status_code=503, detail="Service not ready")
 
     features, distance_m = build_single_feature_row(req)
     raw_pred = float(state.model.predict(features)[0])

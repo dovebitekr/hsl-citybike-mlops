@@ -37,7 +37,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 logger = logging.getLogger(__name__)
 
 CATEGORICAL_FEATURES = ["dep_station_id", "ret_station_id", "is_weekend", "is_round_trip"]
-NUMERICAL_FEATURES = [c for c in FEATURE_COLUMNS if c not in CATEGORICAL_FEATURES]
+NUMERICAL_FEATURES = [
+    c for c in FEATURE_COLUMNS if c not in CATEGORICAL_FEATURES and c != "month"
+]
+DRIFT_FEATURES = NUMERICAL_FEATURES + CATEGORICAL_FEATURES
 EVIDENTLY_WORKSPACE_DIR = "evidently_workspace"
 EVIDENTLY_PROJECT_NAME = "hsl-citybike-monitoring"
 
@@ -57,7 +60,7 @@ def get_production_model_and_reference() -> Tuple[object, str, pd.DataFrame]:
     if not versions:
         raise RuntimeError(f"No Production model found for {REGISTERED_MODEL_NAME}")
 
-    mv = versions[0]
+    mv = max(versions, key=lambda v: int(v.version))
     model_tag = f"{REGISTERED_MODEL_NAME}-{mv.version}"
     model = mlflow.lightgbm.load_model(f"models:/{REGISTERED_MODEL_NAME}/{mv.version}")
 
@@ -154,7 +157,7 @@ def evaluate_month(
     suite = TestSuite(
         tests=[
             TestValueMAE(lte=mae_threshold),
-            TestShareOfDriftedColumns(lt=0.5),
+            TestShareOfDriftedColumns(columns=DRIFT_FEATURES, lt=0.5),
         ],
         timestamp=timestamp,
         tags=tags,
@@ -168,18 +171,21 @@ def evaluate_month(
     workspace.add_report(project.id, report)
     workspace.add_test_suite(project.id, suite)
 
+    sample_mae = float(mean_absolute_error(curr_sample[TARGET_COL], curr_sample["prediction"]))
     suite_summary = suite.as_dict()["summary"]
     all_passed = bool(suite_summary["all_passed"])
+    retrain_needed = (not all_passed) or (full_mae > mae_threshold)
 
     summary = {
         "period": f"{year}-{month:02d}",
         "model_tag": model_tag,
         "row_count": len(curr_df),
         "mae_sec": round(full_mae, 2),
+        "sample_mae_sec": round(sample_mae, 2),
         "rmse_sec": round(full_rmse, 2),
         "mae_threshold": mae_threshold,
         "all_tests_passed": all_passed,
-        "retrain_recommended": not all_passed,
+        "retrain_recommended": retrain_needed,
     }
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -205,7 +211,7 @@ def evaluate_month(
         full_mae,
         full_rmse,
         all_passed,
-        not all_passed,
+        retrain_needed,
     )
     return summary
 

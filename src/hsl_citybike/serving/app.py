@@ -15,7 +15,6 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
 from hsl_citybike.config import (
-    MAX_DURATION_SEC,
     MIN_DURATION_SEC,
     MINIO_ACCESS_KEY,
     MINIO_ENDPOINT,
@@ -181,7 +180,7 @@ def predict(req: TripRequest) -> TripResponse:
     raw_pred = float(state.model.predict(features)[0])
     if not np.isfinite(raw_pred):
         raise HTTPException(status_code=500, detail="Model produced non-finite prediction")
-    pred_sec = float(np.clip(raw_pred, MIN_DURATION_SEC, MAX_DURATION_SEC))
+    pred_sec = max(float(MIN_DURATION_SEC), raw_pred)
     return TripResponse(
         predicted_duration_sec=round(pred_sec, 1),
         predicted_duration_min=round(pred_sec / 60.0, 2),

@@ -83,10 +83,13 @@ def load_production_model() -> Tuple[object, str]:
 def load_station_lookup() -> Dict[str, Tuple[float, float]]:
     minio_client = get_minio_client()
     stations_df = load_stations_from_minio(minio_client)
-    return {
-        row["station_id"]: (float(row["lat"]), float(row["lon"]))
-        for _, row in stations_df.iterrows()
-    }
+    lookup: Dict[str, Tuple[float, float]] = {}
+    for _, row in stations_df.iterrows():
+        sid = str(row["station_id"]).strip()
+        lat, lon = float(row["lat"]), float(row["lon"])
+        if sid.isdigit() and np.isfinite(lat) and np.isfinite(lon):
+            lookup[sid] = (lat, lon)
+    return lookup
 
 
 @asynccontextmanager

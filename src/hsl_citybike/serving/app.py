@@ -72,10 +72,11 @@ def load_production_model() -> Tuple[object, str]:
     if not versions:
         raise RuntimeError(f"No Production model found for {REGISTERED_MODEL_NAME}")
 
-    mv = versions[0]
+    mv = max(versions, key=lambda v: int(v.version))
     model_uri = f"models:/{REGISTERED_MODEL_NAME}/{mv.version}"
     logger.info("Loading model from %s", model_uri)
     model = mlflow.lightgbm.load_model(model_uri)
+    model.set_params(n_jobs=1)
     return model, str(mv.version)
 
 

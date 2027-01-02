@@ -3,7 +3,6 @@ from datetime import datetime
 import io
 import json
 import logging
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -25,15 +24,12 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 from hsl_citybike.config import (
     DATA_BUCKET,
-    MINIO_ACCESS_KEY,
-    MINIO_ENDPOINT,
-    MINIO_SECRET_KEY,
-    MLFLOW_TRACKING_URI,
     REGISTERED_MODEL_NAME,
     TARGET_COL,
 )
 from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import FEATURE_COLUMNS
+from hsl_citybike.mlflow_utils import configure_mlflow
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -46,13 +42,6 @@ NUMERICAL_FEATURES = [
 DRIFT_FEATURES = NUMERICAL_FEATURES + CATEGORICAL_FEATURES
 EVIDENTLY_WORKSPACE_DIR = "evidently_workspace"
 EVIDENTLY_PROJECT_NAME = "hsl-citybike-monitoring"
-
-
-def configure_mlflow() -> None:
-    os.environ.setdefault("MLFLOW_S3_ENDPOINT_URL", f"http://{MINIO_ENDPOINT}")
-    os.environ.setdefault("AWS_ACCESS_KEY_ID", MINIO_ACCESS_KEY)
-    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", MINIO_SECRET_KEY)
-    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
 
 
 def get_production_model_and_reference() -> Tuple[object, str, pd.DataFrame]:

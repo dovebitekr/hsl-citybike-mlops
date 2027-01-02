@@ -2,7 +2,6 @@ import argparse
 import io
 import json
 import logging
-import os
 from pathlib import Path
 import tempfile
 from typing import Dict, List, Tuple
@@ -24,16 +23,12 @@ from sklearn.preprocessing import StandardScaler, OneHotEncoder
 
 from hsl_citybike.config import (
     DATA_BUCKET,
-    EXPERIMENT_NAME,
-    MINIO_ACCESS_KEY,
-    MINIO_ENDPOINT,
-    MINIO_SECRET_KEY,
-    MLFLOW_TRACKING_URI,
     REGISTERED_MODEL_NAME,
     TARGET_COL,
 )
 from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import FEATURE_COLUMNS
+from hsl_citybike.mlflow_utils import configure_mlflow
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -43,14 +38,6 @@ logger = logging.getLogger(__name__)
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 CATEGORICAL_FEATURES = ["dep_station_id", "ret_station_id"]
-
-
-def configure_mlflow() -> None:
-    os.environ.setdefault("MLFLOW_S3_ENDPOINT_URL", f"http://{MINIO_ENDPOINT}")
-    os.environ.setdefault("AWS_ACCESS_KEY_ID", MINIO_ACCESS_KEY)
-    os.environ.setdefault("AWS_SECRET_ACCESS_KEY", MINIO_SECRET_KEY)
-    mlflow.set_tracking_uri(MLFLOW_TRACKING_URI)
-    mlflow.set_experiment(EXPERIMENT_NAME)
 
 
 def load_months_from_minio(client: Minio, year: int, months: List[int]) -> pd.DataFrame:
@@ -201,7 +188,7 @@ def main() -> None:
     parser.add_argument("--n-trials", type=int, default=25)
     args = parser.parse_args()
 
-    configure_mlflow()
+    configure_mlflow(set_experiment=True)
     train_set = set(args.train_months)
     val_set = set(args.val_months)
     test_set = set(args.test_months)

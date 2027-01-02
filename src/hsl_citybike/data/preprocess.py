@@ -88,11 +88,11 @@ def haversine_meters(
     dlon = np.radians(lon2 - lon1)
 
     a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1_rad) * np.cos(lat2_rad) * np.sin(dlon / 2.0) ** 2
-    return earth_radius_m * 2.0 * np.arcsin(np.sqrt(a))
+    return earth_radius_m * 2.0 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
 
 def decompose_datetime(df: pd.DataFrame, dt_col: str) -> pd.DataFrame:
     out = df.copy()
-    dt = pd.to_datetime(out[dt_col], errors="coerce")
+    dt = pd.to_datetime(out[dt_col], format="ISO8601", errors="coerce")
     out["hour"] = dt.dt.hour
     out["day_of_week"] = dt.dt.dayofweek
     out["is_weekend"] = (out["day_of_week"] >= 5).astype(int)

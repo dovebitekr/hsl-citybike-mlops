@@ -29,10 +29,12 @@ def get_minio_client() -> Minio:
 
 def object_exists(client: Minio, bucket: str, object_name: str) -> bool:
     try:
-        client.stat_object(bucket, object_name) # Check if there's duplicate, if so then just skip.
+        client.stat_object(bucket, object_name)
         return True
-    except S3Error:
-        return False
+    except S3Error as exc:
+        if exc.code in {"NoSuchKey", "NoSuchObject"}:
+            return False
+        raise
     
 def ingest_month(client: Minio, year: int, month: int, force: bool = False) -> bool:
     object_name = f"raw/trips/{year}-{month:02d}.csv"
@@ -64,6 +66,9 @@ def ingest_stations(client: Minio) -> None:
     station_url = next(f["url"] for f in feeds if f["name"] == "station_information")
     resp = requests.get(station_url, timeout=30)
     resp.raise_for_status()
+    stations = resp.json().get("data", {}).get("stations", [])
+    if not stations:
+        raise ValueError("GBFS station_information returned an empty station list")
     object_name = "raw/stations/station_information.json"
     payload = resp.content
     client.put_object(

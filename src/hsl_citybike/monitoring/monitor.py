@@ -5,8 +5,10 @@ import json
 import logging
 import os
 from pathlib import Path
+import sys
 import tempfile
 from typing import Dict, List, Tuple
+import warnings
 
 from evidently import ColumnMapping
 from evidently.metric_preset import DataDriftPreset, RegressionPreset, TargetDriftPreset
@@ -33,6 +35,7 @@ from hsl_citybike.config import (
 from hsl_citybike.data.ingest import get_minio_client
 from hsl_citybike.data.preprocess import FEATURE_COLUMNS
 
+warnings.filterwarnings("ignore", category=FutureWarning)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
@@ -221,12 +224,21 @@ def main() -> None:
     parser.add_argument("--year", type=int, default=2025)
     parser.add_argument("--months", type=int, nargs="+", default=[4, 5, 6, 7, 8, 9, 10])
     parser.add_argument("--max-rows", type=int, default=20000)
-    parser.add_argument("--mae-threshold", type=float, default=350.0)
+    parser.add_argument("--mae-max-ratio", type=float, default=1.20)
+    parser.add_argument("--fail-on-drift", action="store_true")
     args = parser.parse_args()
 
     configure_mlflow()
     minio_client = get_minio_client()
     model, model_tag, ref_df = get_production_model_and_reference()
+    ref_mae = float(mean_absolute_error(ref_df[TARGET_COL], ref_df["prediction"]))
+    mae_threshold = round(ref_mae * args.mae_max_ratio, 2)
+    logger.info(
+        "Reference MAE=%.1fs threshold=%.1fs (ratio=%.2f)",
+        ref_mae,
+        mae_threshold,
+        args.mae_max_ratio,
+    )
 
     workspace = Workspace.create(EVIDENTLY_WORKSPACE_DIR)
     project = get_or_create_project(workspace, EVIDENTLY_PROJECT_NAME)
@@ -243,12 +255,14 @@ def main() -> None:
             year=args.year,
             month=month,
             max_rows=args.max_rows,
-            mae_threshold=args.mae_threshold,
+            mae_threshold=mae_threshold,
         )
         results.append(res)
 
     failed_months = [r["period"] for r in results if r["retrain_recommended"]]
     logger.info("Monitoring finished. Retrain recommended for months: %s", failed_months)
+    if args.fail_on_drift and failed_months:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

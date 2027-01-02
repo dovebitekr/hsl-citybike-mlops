@@ -20,11 +20,25 @@ data:
         rules:
           - alert: 4xxResponses
             expr: increase(http_requests_total{handler="/predict",status="4xx"}[1m]) >= 10
-            for: 10s
+            for: 15s
             labels:
               severity: warning
             annotations:
               summary: High rate of 4xx responses on /predict
+          - alert: 5xxResponses
+            expr: increase(http_requests_total{handler="/predict",status="5xx"}[1m]) >= 1
+            for: 15s
+            labels:
+              severity: critical
+            annotations:
+              summary: Server 5xx error detected on /predict
+          - alert: PredictionServiceDown
+            expr: up{job="trip-duration-api"} == 0
+            for: 30s
+            labels:
+              severity: critical
+            annotations:
+              summary: Prediction API target is unreachable
           - alert: HighPredictionLatency
             expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{handler="/predict"}[5m])) by (le)) > 0.5
             for: 1m
